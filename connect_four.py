@@ -62,22 +62,78 @@ FPS = 60
 # ─────────────────────────────────────────
 
 def create_board():
-    """Cria o tabuleiro vazio como matriz numpy (6x7 de zeros)."""
+    """
+    Cria o estado inicial do tabuleiro.
+
+    Returns:
+        np.ndarray: Matriz `ROWS x COLS` preenchida com `EMPTY`, usada como
+        representação base do jogo.
+
+    Design:
+        A escolha de `numpy.ndarray` simplifica leituras por linha, coluna e
+        diagonal, além de facilitar a avaliação heurística do Minimax.
+    """
     return np.zeros((ROWS, COLS), dtype=int)
 
 
 def drop_piece(board, row, col, piece):
-    """Coloca uma peça na posição (row, col) do tabuleiro."""
+    """
+    Insere uma peça diretamente em uma posição válida do tabuleiro.
+
+    Args:
+        board (np.ndarray): Estado atual do tabuleiro.
+        row (int): Linha onde a peça deve ser posicionada.
+        col (int): Coluna onde a peça deve ser posicionada.
+        piece (int): Identificador da peça, normalmente `PLAYER` ou `AI`.
+
+    Returns:
+        None
+
+    Side effects:
+        Modifica o tabuleiro recebido por referência.
+
+    Observação:
+        Esta função não valida a jogada. Ela assume que `row` e `col` já foram
+        calculados e verificados pelas funções de apoio da lógica do jogo.
+    """
     board[row][col] = piece
 
 
 def is_valid_location(board, col):
-    """Verifica se a coluna tem pelo menos uma célula vazia (linha topo)."""
+    """
+    Verifica se ainda existe espaço disponível na coluna informada.
+
+    Args:
+        board (np.ndarray): Estado atual do tabuleiro.
+        col (int): Índice da coluna a ser avaliada.
+
+    Returns:
+        bool: `True` se a posição do topo da coluna estiver vazia, `False`
+        caso contrário.
+
+    Racional:
+        Como as peças "caem" por gravidade, basta testar a célula do topo para
+        saber se a coluna ainda aceita novas jogadas.
+    """
     return board[0][col] == EMPTY
 
 
 def get_next_open_row(board, col):
-    """Retorna a linha mais baixa disponível em uma coluna (gravidade!)."""
+    """
+    Localiza a próxima linha livre em uma coluna, de baixo para cima.
+
+    Args:
+        board (np.ndarray): Estado atual do tabuleiro.
+        col (int): Índice da coluna a ser consultada.
+
+    Returns:
+        int | None: Índice da linha disponível mais baixa, ou `None` se a
+        coluna estiver cheia.
+
+    Racional:
+        A busca é feita da última linha para a primeira para respeitar a regra
+        física do jogo, em que a peça ocupa a posição livre mais baixa.
+    """
     return next(
         (row for row in range(ROWS - 1, -1, -1) if board[row][col] == EMPTY),
         None,
@@ -85,12 +141,37 @@ def get_next_open_row(board, col):
 
 
 def get_valid_columns(board):
-    """Retorna lista de colunas onde ainda é possível jogar."""
+    """
+    Lista todas as colunas em que uma nova jogada ainda é permitida.
+
+    Args:
+        board (np.ndarray): Estado atual do tabuleiro.
+
+    Returns:
+        list[int]: Colunas que ainda possuem ao menos uma célula vazia.
+
+    Uso:
+        Esta função é central para a expansão de estados no Minimax, porque
+        define o conjunto de ações legais em cada nó da árvore de busca.
+    """
     return [col for col in range(COLS) if is_valid_location(board, col)]
 
 
 def is_terminal_node(board):
-    """Tabuleiro terminal = alguém venceu ou não há jogadas possíveis."""
+    """
+    Determina se o estado atual é terminal na árvore de jogo.
+
+    Args:
+        board (np.ndarray): Estado atual do tabuleiro.
+
+    Returns:
+        bool: `True` quando a partida terminou por vitória de algum jogador ou
+        por ausência de jogadas válidas; `False` caso contrário.
+
+    Importância:
+        Estados terminais encerram a expansão recursiva do Minimax e permitem
+        avaliar resultados definitivos, como vitória, derrota ou empate.
+    """
     return (winning_move(board, PLAYER) or
             winning_move(board, AI) or
             len(get_valid_columns(board)) == 0)
@@ -98,8 +179,24 @@ def is_terminal_node(board):
 
 def winning_move(board, piece):
     """
-    Verifica se 'piece' tem 4 em linha em qualquer direção:
-    horizontal, vertical ou qualquer uma das duas diagonais.
+    Verifica se uma peça possui quatro ocorrências consecutivas no tabuleiro.
+
+    Args:
+        board (np.ndarray): Estado atual do tabuleiro.
+        piece (int): Peça a ser testada, normalmente `PLAYER` ou `AI`.
+
+    Returns:
+        bool: `True` se houver uma sequência vencedora, `False` caso contrário.
+
+    Critérios avaliados:
+        - sequências horizontais;
+        - sequências verticais;
+        - diagonais crescentes;
+        - diagonais decrescentes.
+
+    Observação:
+        A função percorre apenas as regiões em que ainda existe espaço para uma
+        janela de quatro posições, evitando iterações desnecessárias.
     """
     # Horizontal
     for r, c in itertools.product(range(ROWS), range(COLS - 3)):
@@ -133,13 +230,27 @@ def winning_move(board, piece):
 
 def score_window(window, piece):
     """
-    Pontua uma janela de 4 células do ponto de vista de 'piece'.
+    Calcula a pontuação heurística de uma janela de quatro células.
 
-    Lógica:
+    Args:
+        window (np.ndarray): Recorte unidimensional com quatro posições do
+            tabuleiro.
+        piece (int): Peça da perspectiva avaliada.
+
+    Returns:
+        int: Valor heurístico da janela, positivo para situações favoráveis e
+        negativo para ameaças do oponente.
+
+    Heurística adotada:
         +100  → 4 próprias (vitória iminente)
         +5    → 3 próprias + 1 vazia
         +2    → 2 próprias + 2 vazias
         -4    → 3 do oponente + 1 vazia (ameaça a bloquear)
+
+    Racional:
+        Essa função resume a avaliação local do tabuleiro. Ela é simples o
+        suficiente para manter a busca rápida e, ao mesmo tempo, capta padrões
+        táticos relevantes para ataque e defesa.
     """
     opp = PLAYER if piece == AI else AI
     score = 0
@@ -162,10 +273,25 @@ def score_window(window, piece):
 
 def score_position(board, piece):
     """
-    Avalia o tabuleiro inteiro para 'piece' somando scores de cada janela.
+    Avalia heurísticamente o tabuleiro completo para uma determinada peça.
 
-    Estratégia extra: bônus para peças na coluna central
-    (controlar o centro é vantajoso no Connect Four real).
+    Args:
+        board (np.ndarray): Estado atual do tabuleiro.
+        piece (int): Peça da perspectiva avaliada.
+
+    Returns:
+        int: Soma das pontuações de todas as janelas relevantes do tabuleiro.
+
+    Estratégia:
+        A função percorre linhas, colunas e diagonais, aplicando
+        `score_window()` em cada subconjunto de tamanho `WINDOW`. Além disso,
+        adiciona bônus para ocupação da coluna central, pois essa posição tende
+        a ampliar o número de combinações futuras disponíveis.
+
+    Impacto prático:
+        Essa avaliação substitui a análise completa do jogo quando a busca é
+        interrompida por profundidade, mantendo a IA competitiva com custo
+        computacional controlado.
     """
     score = 0
 
@@ -207,21 +333,38 @@ def score_position(board, piece):
 
 def minimax(board, depth, alpha, beta, maximizing_player):
     """
-    Algoritmo Minimax com poda Alpha-Beta.
+    Executa o algoritmo Minimax com poda alpha-beta para escolher a melhor jogada.
 
-    Parâmetros:
-        board             — estado atual do tabuleiro
-        depth             — profundidade restante (0 = avalia heurística)
-        alpha             — melhor valor já garantido para MAX (-inf no início)
-        beta              — melhor valor já garantido para MIN (+inf no início)
-        maximizing_player — True se é a vez da IA (MAX), False para o jogador (MIN)
+    Args:
+        board (np.ndarray): Estado atual do tabuleiro.
+        depth (int): Profundidade restante de busca. Quando chega a zero, a
+            função interrompe a expansão e usa avaliação heurística.
+        alpha (float): Melhor valor já garantido para o jogador maximizador.
+        beta (float): Melhor valor já garantido para o jogador minimizador.
+        maximizing_player (bool): `True` quando é a vez da IA maximizar o
+            resultado, `False` quando a simulação representa o turno do humano.
 
     Retorna:
-        (melhor_coluna, melhor_score)
+        tuple[int | None, float | int]: Par contendo a melhor coluna
+        encontrada e sua respectiva avaliação.
 
-    Por que Alpha-Beta funciona?
-        Quando beta <= alpha, sabemos que o adversário nunca escolheria
-        este caminho (ele já tem uma opção melhor), então podamos a busca.
+    Funcionamento:
+        - em nós MAX, a IA busca a jogada com maior pontuação;
+        - em nós MIN, assume-se um oponente racional que tenta reduzir essa
+          pontuação;
+        - quando `beta <= alpha`, o ramo atual é podado, porque ele já não pode
+          alterar a decisão final de níveis superiores.
+
+    Casos base:
+        - vitória da IA;
+        - vitória do jogador;
+        - empate;
+        - profundidade esgotada.
+
+    Observação:
+        O valor da coluna inicial é centrado na lista de jogadas válidas para
+        favorecer decisões estáveis e manter uma preferência implícita por
+        regiões centrais quando houver empate de avaliação.
     """
     valid_cols = get_valid_columns(board)
     terminal   = is_terminal_node(board)
@@ -285,7 +428,24 @@ def minimax(board, depth, alpha, beta, maximizing_player):
 # ─────────────────────────────────────────
 
 def draw_piece(screen, x, y, piece, alpha_val=255):
-    """Desenha uma peça circular com sombra e brilho para visual 3D."""
+    """
+    Desenha visualmente uma peça do jogador ou da IA.
+
+    Args:
+        screen (pygame.Surface): Superfície em que a peça será renderizada.
+        x (int): Coordenada horizontal do centro da peça.
+        y (int): Coordenada vertical do centro da peça.
+        piece (int): Tipo da peça, usado para escolher cor e estilo.
+        alpha_val (int): Parâmetro reservado para controle de transparência em
+            versões futuras. Nesta implementação, não altera o desenho final.
+
+    Returns:
+        None
+
+    Aspecto visual:
+        A peça é composta por sombra, corpo principal e ponto de brilho, o que
+        melhora a percepção visual sem aumentar a complexidade da lógica.
+    """
     color  = C_PLAYER if piece == PLAYER else C_AI
     shadow = C_PLAYER_S if piece == PLAYER else C_AI_S
 
@@ -304,11 +464,25 @@ def draw_piece(screen, x, y, piece, alpha_val=255):
 
 def draw_board(board, screen, font_small):
     """
-    Renderiza o tabuleiro completo:
-        - Fundo do board (retângulo azul)
-        - Slots vazios (círculos escuros)
-        - Peças colocadas
-        - Mini-índice das colunas
+    Renderiza o tabuleiro completo e seu estado atual na tela.
+
+    Args:
+        board (np.ndarray): Estado atual do tabuleiro.
+        screen (pygame.Surface): Superfície principal da aplicação.
+        font_small (pygame.font.Font): Fonte usada para numeração das colunas.
+
+    Returns:
+        None
+
+    Elementos desenhados:
+        - fundo do tabuleiro;
+        - cavidades vazias;
+        - peças já posicionadas;
+        - índices visuais das colunas.
+
+    Importância:
+        Centralizar a renderização do tabuleiro em uma única função reduz
+        duplicação e facilita manutenção visual da interface.
     """
     # Fundo do board
     pygame.draw.rect(screen, C_BOARD, (0, HEADER_H, WIDTH, ROWS * CELL_SIZE), border_radius=12)
@@ -334,8 +508,23 @@ def draw_board(board, screen, font_small):
 
 def draw_header(screen, hover_col, turn, font_main, font_small):
     """
-    Área superior: mostra de quem é o turno e a peça flutuante
-    seguindo o mouse para indicar onde vai cair.
+    Desenha a área superior da interface com informações de turno.
+
+    Args:
+        screen (pygame.Surface): Superfície principal da aplicação.
+        hover_col (int | None): Coluna atualmente destacada pelo cursor do
+            mouse, ou `None` quando não há destaque ativo.
+        turn (int): Jogador da vez, usado para definir texto e cor.
+        font_main (pygame.font.Font): Fonte principal da interface, mantida na
+            assinatura para consistência com outras rotinas de renderização.
+        font_small (pygame.font.Font): Fonte usada para o texto do turno.
+
+    Returns:
+        None
+
+    Comportamento:
+        Quando é a vez do jogador humano, a função também desenha a peça
+        "flutuante", antecipando visualmente onde a jogada cairá.
     """
     # Fundo do header
     pygame.draw.rect(screen, C_BG, (0, 0, WIDTH, HEADER_H))
@@ -356,15 +545,46 @@ def draw_header(screen, hover_col, turn, font_main, font_small):
 
 
 def draw_title(screen, font_big):
-    """Exibe o título 'CONNECT FOUR' no topo."""
+    """
+    Exibe o título principal do jogo no topo da interface.
+
+    Args:
+        screen (pygame.Surface): Superfície principal da aplicação.
+        font_big (pygame.font.Font): Fonte utilizada no título.
+
+    Returns:
+        None
+
+    Objetivo:
+        Reforçar a identidade visual da aplicação e organizar a hierarquia das
+        informações exibidas ao usuário.
+    """
     title = font_big.render("CONNECT FOUR", True, C_TEXT)
     screen.blit(title, (20, HEADER_H // 2 - title.get_height() // 2))
 
 
 def show_end_screen(screen, winner, font_big, font_small, clock):
     """
-    Tela de final com mensagem de vitória/derrota/empate.
-    Aguarda o jogador pressionar R para reiniciar ou Q para sair.
+    Exibe a tela final da partida e aguarda a decisão do usuário.
+
+    Args:
+        screen (pygame.Surface): Superfície principal da aplicação.
+        winner (int): Identificador do vencedor. Pode ser `PLAYER`, `AI` ou `0`
+            para empate.
+        font_big (pygame.font.Font): Fonte da mensagem principal.
+        font_small (pygame.font.Font): Fonte da mensagem auxiliar.
+        clock (pygame.time.Clock): Relógio usado para controlar o loop de espera.
+
+    Returns:
+        bool: `True` se o usuário solicitar reinício da partida.
+
+    Side effects:
+        Pode encerrar completamente a aplicação se o usuário fechar a janela ou
+        pressionar `Q`.
+
+    Fluxo:
+        A função bloqueia temporariamente o loop principal até que o jogador
+        escolha reiniciar ou sair, o que simplifica a gestão de estados finais.
     """
     overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
     overlay.fill((0, 0, 0, 180))
@@ -406,8 +626,26 @@ def show_end_screen(screen, winner, font_big, font_small, clock):
 
 def animate_drop(screen, board, col, piece, font_main, font_small, font_big, clock):
     """
-    Anima a queda da peça na coluna escolhida.
-    A peça desce frame a frame até a linha de destino.
+    Anima visualmente a queda de uma peça até sua posição final.
+
+    Args:
+        screen (pygame.Surface): Superfície principal da aplicação.
+        board (np.ndarray): Estado atual do tabuleiro antes da peça ser fixada.
+        col (int): Coluna escolhida para a jogada.
+        piece (int): Tipo da peça que será animada.
+        font_main (pygame.font.Font): Fonte principal, mantida por consistência
+            de assinatura entre rotinas visuais.
+        font_small (pygame.font.Font): Fonte usada na renderização do tabuleiro.
+        font_big (pygame.font.Font): Fonte usada no título.
+        clock (pygame.time.Clock): Relógio usado para controlar a taxa de frames.
+
+    Returns:
+        None
+
+    Observação:
+        A animação ocorre antes de a peça ser gravada no tabuleiro lógico, o
+        que preserva a separação entre estado visual transitório e estado real
+        da partida.
     """
     target_row = get_next_open_row(board, col)
     cx = col * CELL_SIZE + CELL_SIZE // 2
@@ -434,6 +672,24 @@ def animate_drop(screen, board, col, piece, font_main, font_small, font_big, clo
 # ─────────────────────────────────────────
 
 def main():
+    """
+    Inicializa a aplicação e executa o loop principal do jogo.
+
+    Returns:
+        None
+
+    Responsabilidades:
+        - inicializar o `pygame`;
+        - configurar janela, fontes e relógio;
+        - controlar o ciclo da partida;
+        - alternar turnos entre jogador e IA;
+        - disparar renderização, animações e tela final.
+
+    Observação:
+        Esta função concentra a orquestração da aplicação. A lógica de negócio
+        continua delegada a funções menores, o que reduz acoplamento e facilita
+        manutenção, testes unitários futuros e leitura acadêmica do código.
+    """
     pygame.init()
 
     total_height = HEIGHT + 40  # +40 para índice das colunas embaixo
