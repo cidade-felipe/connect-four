@@ -10,6 +10,8 @@ Algoritmo: Minimax com Alpha-Beta Pruning
     - Bônus para controle do centro do tabuleiro
 """
 
+
+import itertools
 import sys
 import math
 import numpy as np
@@ -76,10 +78,10 @@ def is_valid_location(board, col):
 
 def get_next_open_row(board, col):
     """Retorna a linha mais baixa disponível em uma coluna (gravidade!)."""
-    for row in range(ROWS - 1, -1, -1):
-        if board[row][col] == EMPTY:
-            return row
-    return None
+    return next(
+        (row for row in range(ROWS - 1, -1, -1) if board[row][col] == EMPTY),
+        None,
+    )
 
 
 def get_valid_columns(board):
@@ -100,10 +102,9 @@ def winning_move(board, piece):
     horizontal, vertical ou qualquer uma das duas diagonais.
     """
     # Horizontal
-    for r in range(ROWS):
-        for c in range(COLS - 3):
-            if all(board[r][c + i] == piece for i in range(4)):
-                return True
+    for r, c in itertools.product(range(ROWS), range(COLS - 3)):
+        if all(board[r][c + i] == piece for i in range(4)):
+            return True
 
     # Vertical
     for r in range(ROWS - 3):
@@ -238,11 +239,11 @@ def minimax(board, depth, alpha, beta, maximizing_player):
         # Folha da árvore: retorna avaliação heurística
         return (None, score_position(board, AI))
 
+    best_col   = valid_cols[len(valid_cols) // 2]  # começa pelo centro
+
     # ── Nó MAX (vez da IA — quer maximizar o score) ──────────────────────────
     if maximizing_player:
         best_score = -math.inf
-        best_col   = valid_cols[len(valid_cols) // 2]  # começa pelo centro
-
         for col in valid_cols:
             row = get_next_open_row(board, col)
             temp_board = board.copy()
@@ -258,13 +259,8 @@ def minimax(board, depth, alpha, beta, maximizing_player):
             if alpha >= beta:
                 break  # ✂️ Poda Beta — o MIN nunca escolheria este ramo
 
-        return (best_col, best_score)
-
-    # ── Nó MIN (vez do jogador — IA assume que ele minimiza o score) ─────────
     else:
         best_score = math.inf
-        best_col   = valid_cols[len(valid_cols) // 2]
-
         for col in valid_cols:
             row = get_next_open_row(board, col)
             temp_board = board.copy()
@@ -280,7 +276,8 @@ def minimax(board, depth, alpha, beta, maximizing_player):
             if alpha >= beta:
                 break  # ✂️ Poda Alpha — o MAX nunca escolheria este ramo
 
-        return (best_col, best_score)
+
+    return (best_col, best_score)
 
 
 # ─────────────────────────────────────────
@@ -316,18 +313,17 @@ def draw_board(board, screen, font_small):
     # Fundo do board
     pygame.draw.rect(screen, C_BOARD, (0, HEADER_H, WIDTH, ROWS * CELL_SIZE), border_radius=12)
 
-    for r in range(ROWS):
-        for c in range(COLS):
-            cx = c * CELL_SIZE + CELL_SIZE // 2
-            cy = HEADER_H + r * CELL_SIZE + CELL_SIZE // 2
+    for r, c in itertools.product(range(ROWS), range(COLS)):
+        cx = c * CELL_SIZE + CELL_SIZE // 2
+        cy = HEADER_H + r * CELL_SIZE + CELL_SIZE // 2
 
-            # Slot vazio (círculo escuro)
-            pygame.draw.circle(screen, C_EMPTY, (cx, cy), RADIUS)
-            pygame.draw.circle(screen, C_BOARD_2, (cx, cy), RADIUS, 3)
+        # Slot vazio (círculo escuro)
+        pygame.draw.circle(screen, C_EMPTY, (cx, cy), RADIUS)
+        pygame.draw.circle(screen, C_BOARD_2, (cx, cy), RADIUS, 3)
 
-            piece = board[r][c]
-            if piece != EMPTY:
-                draw_piece(screen, cx, cy, piece)
+        piece = board[r][c]
+        if piece != EMPTY:
+            draw_piece(screen, cx, cy, piece)
 
     # Números das colunas (índice 1-7 para o usuário)
     for c in range(COLS):
